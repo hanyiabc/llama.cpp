@@ -1106,6 +1106,18 @@ struct mtmd_image_f32_batch {
 // common utils
 //
 
+// MSVC's STL splits a large std::ifstream::read() into 4095-byte fread() calls. With the default
+// 4 KB CRT buffer each one becomes a separate ReadFile(), which reads model files at a few MB/s on a
+// cold page cache. A larger stream buffer turns them into a few big reads. Set before any I/O.
+static std::ifstream mtmd_buffered_ifstream(std::ifstream && fin) {
+#if defined(_MSVC_STL_VERSION)
+    if (fin.is_open()) {
+        fin.rdbuf()->pubsetbuf(nullptr, 4 * 1024 * 1024); // setvbuf(_IOFBF), CRT-owned buffer
+    }
+#endif
+    return std::move(fin);
+}
+
 #ifdef _WIN32
 static std::ifstream open_ifstream_binary(const std::string & fname) {
     int wlen = MultiByteToWideChar(CP_UTF8, 0, fname.c_str(), -1, NULL, 0);
@@ -1114,11 +1126,11 @@ static std::ifstream open_ifstream_binary(const std::string & fname) {
     }
     std::vector<wchar_t> wfname(wlen);
     (void)MultiByteToWideChar(CP_UTF8, 0, fname.c_str(), -1, wfname.data(), wlen);
-    return std::ifstream(wfname.data(), std::ios::binary);
+    return mtmd_buffered_ifstream(std::ifstream(wfname.data(), std::ios::binary));
 }
 #else
 static std::ifstream open_ifstream_binary(const std::string & fname) {
-    return std::ifstream(fname, std::ios::binary);
+    return mtmd_buffered_ifstream(std::ifstream(fname, std::ios::binary));
 }
 #endif
 
