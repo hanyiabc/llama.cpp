@@ -1,0 +1,47 @@
+# Builds the patched mtmd.dll + llama-mtmd-cli.exe as drop-in replacements for the official
+# llama-bin-win-cpu/cuda x64 release of the same commit (same toolchain and flags as release.yml's
+# windows-cpu job). Backends are loaded dynamically (GGML_BACKEND_DL), so mtmd.dll does not need CUDA.
+name: studio-mtmd
+
+on:
+  push:
+    branches: [mtmd-msvc-read-buffer]
+  workflow_dispatch:
+
+jobs:
+  windows-x64:
+    runs-on: windows-2025-vs2026
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Install Ninja + LLVM 22.1.8
+        run: |
+          choco install ninja
+          choco install llvm --version=22.1.8
+          echo "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
+
+      - name: Build
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" x64
+          cmake -S . -B build -G "Ninja Multi-Config" ^
+            -D CMAKE_TOOLCHAIN_FILE=cmake/x64-windows-llvm.cmake ^
+            -DLLAMA_BUILD_BORINGSSL=ON ^
+            -DGGML_NATIVE=OFF ^
+            -DGGML_BACKEND_DL=ON ^
+            -DGGML_CPU_ALL_VARIANTS=ON ^
+            -DGGML_OPENMP=ON ^
+            -DGGML_OPENMP_FETCH=ON
+          cmake --build build --config Release --target mtmd llama-mtmd-cli
+
+      - name: Pack
+        run: |
+          git log -1 --format="%H %s" > build\bin\Release\BUILD_COMMIT.txt
+          7z a studio-mtmd-win-x64.zip .\build\bin\Release\*
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: studio-mtmd-win-x64
+          path: studio-mtmd-win-x64.zip
